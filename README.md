@@ -1,4 +1,8 @@
+<!-- A Japanese translation is maintained in README_ja.md. When you change either README, update the other so both languages stay in sync. -->
+
 # HOOPS AI native bridge
+
+**Languages:** English | [日本語](README_ja.md)
 
 A reference implementation that lets a **native Windows/Linux application call HOOPS AI in-process** — no
 web server, no HTTP, no separate Python process. A single shared library embeds a CPython interpreter,
