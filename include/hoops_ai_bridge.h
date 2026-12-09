@@ -57,8 +57,9 @@ extern "C" {
 
     // Initialize the CPython interpreter inside the library, import hoops_ai, and set the license.
     // venvSitePackages: absolute path (UTF-8) to a venv site-packages directory that
-    //                    contains hoops_ai, e.g. "C:\\SDK\\HOOPS_AI\\V1.1\\.venv\\Lib\\site-packages"
-    //                    (Windows) or "/opt/hoops_ai/.venv/lib/python3.12/site-packages" (Linux).
+    //                    contains hoops_ai, e.g. "C:\\HOOPS-AI-tutorials\\.venv\\Lib\\site-packages"
+    //                    (HOOPS AI 1.2) or "C:\\SDK\\HOOPS_AI\\V1.1\\.venv\\Lib\\site-packages" (1.1)
+    //                    on Windows, or "/opt/hoops_ai/.venv/lib/python3.12/site-packages" (Linux).
     //                    The bridge neither validates nor auto-detects this path; it simply adds
     //                    it to sys.path as-is. Resolving the location is the caller's responsibility
     //                    (HOOPS_AI_HOME in development, <exe>\\..\\.venv in a redistribution layout).
@@ -103,7 +104,8 @@ extern "C" {
 
     // --- Shape Embeddings: shape similarity ---
 
-    // Load an embeddings model (for example, ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt),
+    // Load an embeddings model (for example, HOOPS_Embeddings_SIGNAL_v3.ckpt in HOOPS AI 1.2, or
+    // ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt in 1.1; both under packages/trained_ml_models),
     // or switch to a different one. Calling again with the same checkpointPath is a no-op that
     // returns true. Passing a different checkpointPath loads the new model and replaces the
     // current one (the swap happens only on success; on failure the previous model is kept).

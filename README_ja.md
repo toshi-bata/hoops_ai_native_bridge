@@ -8,7 +8,7 @@
 
 このライブラリは、ほかの HOOPS SDK と同じ形式 — `include` / `lib` / `bin` のパッケージ — で提供されます。ヘッダーをインクルードし、（Windows では）`lib` にリンクし、`bin` にある DLL／共有オブジェクトを自分のバイナリと一緒に配布します。
 
-> **これは出発点であり、製品ではありません。** HOOPS AI のすべての機能を網羅しているわけではなく、ここで使用している学習済みモデル（`ts3d_162k_mfr.ckpt`、`ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt`）は HOOPS AI チュートリアルに同梱されているものです。出荷する製品には、チュートリアルのモデルをそのまま使うのではなく、独自の付加価値 — 自社の CAD データで再学習したモデル、独自の推論ロジック、UI 統合 — が必要です。このリポジトリは、自分専用のブリッジを構築するためのリファレンスとして使い、製品に必要な機能を残しつつ、独自の機能を追加してください。
+> **これは出発点であり、製品ではありません。** HOOPS AI のすべての機能を網羅しているわけではなく、ここで使用している学習済みモデル（`ts3d_162k_mfr.ckpt`、`HOOPS_Embeddings_SIGNAL_v3.ckpt` — 1.1 では `ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt`）は HOOPS AI チュートリアルに同梱されているものです。出荷する製品には、チュートリアルのモデルをそのまま使うのではなく、独自の付加価値 — 自社の CAD データで再学習したモデル、独自の推論ロジック、UI 統合 — が必要です。このリポジトリは、自分専用のブリッジを構築するためのリファレンスとして使い、製品に必要な機能を残しつつ、独自の機能を追加してください。
 
 このブリッジの背景と設計に関する議論については、
 [Using HOOPS AI from a Fully Local Desktop Application](https://forum.techsoft3d.com/t/using-hoops-ai-from-a-fully-local-desktop-application/5200)
@@ -20,6 +20,7 @@
 
 - MFR（面ごとの特徴分類）、形状類似度、類似部品検索（FAISS）、アセンブリ間検索 — これらすべてをネイティブの C++ クライアントから呼び出すこと。
 - 同一のソースからの Windows（x86_64）と Linux（Ubuntu 24.04）のビルド。
+- HOOPS AI 1.1.0 と 1.2.0。
 - **再配布**: ビルド済みのクライアント、ブリッジ、および HOOPS AI の `site-packages` の必要なサブセットをパッケージ化し、HOOPS AI がインストールされておらず開発用の venv も参照しないマシンで実行すること。
 - CPU 推論のみ。GPU は未検証です。
 
@@ -96,7 +97,9 @@ hoops_ai_native_bridge/
 
 ## 前提条件
 
-HOOPS AI が公式の手順でインストール済みであること — つまり、`pip install "hoops-ai[all]"` で作成された Python 3.12 の venv があること。そのインストールでは Python 3.12 が必要なので、別途 Python をセットアップする必要はありません。以下では、`HOOPS_AI_HOME` はインストールディレクトリ、すなわち `.venv/` と `packages/trained_ml_models/` の親ディレクトリ（例: `C:\SDK\HOOPS_AI\V1.1` や `/opt/hoops_ai/V1.1`）を指します。
+HOOPS AI が公式の手順でインストール済みであること — つまり、`pip install "hoops-ai[all]"` で作成された Python 3.12 の venv があること。そのインストールでは Python 3.12 が必要なので、別途 Python をセットアップする必要はありません。以下では、`HOOPS_AI_HOME` はインストールディレクトリ、すなわち `.venv/` と `packages/trained_ml_models/` の親ディレクトリ（例: `C:\SDK\HOOPS_AI\V1.1` や `/opt/hoops_ai/V1.1`）を指します。HOOPS AI 1.2 ではチェックポイントがチュートリアル側に含まれるため、`HOOPS_AI_HOME` は [HOOPS-AI-tutorials](https://github.com/techsoft3d/HOOPS-AI-tutorials) のフォルダー（例: `C:\HOOPS-AI-tutorials`）を指します。チュートリアル用データをその `packages/trained_ml_models/` に展開し、venv もそこに `.venv/` として作成してください。チュートリアル用データの入手方法は [HOOPS AI tutorials](https://docs.techsoft3d.com/hoops/ai/tutorials/index.html) を参照してください。
+
+> **1.1 から 1.2 への移行**: インデックスを作り直してください。1.1 で作ったインデックスは読み込めますが、ベクトルは別のモデルによるものなので、1.2 の埋め込みと混ぜてはいけません。
 
 対象の Linux ディストリビューションは **Ubuntu 24.04 LTS** で、既定の Python は 3.12 です。まずビルドツールをインストールします。
 
@@ -238,14 +241,14 @@ export DISPLAY=:99      # headless only; Xvfb must already be running
 | `index-info` | `[--index <path>]` | 既存のインデックスを開き（作成は決してせず、モデルも不要）、そのパス、次元、ファイル／ボディ／アセンブリ／単一部品の数を出力します |
 | `index-close` | `[--index <path>]` | インデックスを開いてから閉じ、クローズを検証します。ファイルはディスク上に残されます |
 
-チェックポイントは `<HOOPS_AI_HOME>/packages/trained_ml_models/` の下にあります。`<mfr_ckpt>` には `ts3d_162k_mfr.ckpt`、`<embed_ckpt>` には `ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt` を指定します。
+チェックポイントは `<HOOPS_AI_HOME>/packages/trained_ml_models/`（1.2 ではチュートリアルフォルダーの `packages/trained_ml_models/`）の下にあります。`<mfr_ckpt>` には `ts3d_162k_mfr.ckpt`、`<embed_ckpt>` には `HOOPS_Embeddings_SIGNAL_v3.ckpt` を指定します。1.1 では `<embed_ckpt>` に `ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt` を指定します。以下の例は 1.2 のファイル名を使っています。
 
 **Windows（PowerShell）**:
 
 ```powershell
 bin\win64\test_client.exe mfr          "<cad_file>" "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_162k_mfr.ckpt"
-bin\win64\test_client.exe index-add    "<cad_file>" "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt" --index C:\temp\my-index
-bin\win64\test_client.exe index-search "<cad_file>" 5 "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt" --index C:\temp\my-index
+bin\win64\test_client.exe index-add    "<cad_file>" "$env:HOOPS_AI_HOME\packages\trained_ml_models\HOOPS_Embeddings_SIGNAL_v3.ckpt" --index C:\temp\my-index
+bin\win64\test_client.exe index-search "<cad_file>" 5 "$env:HOOPS_AI_HOME\packages\trained_ml_models\HOOPS_Embeddings_SIGNAL_v3.ckpt" --index C:\temp\my-index
 bin\win64\test_client.exe index-info   --index C:\temp\my-index
 ```
 
@@ -253,8 +256,8 @@ bin\win64\test_client.exe index-info   --index C:\temp\my-index
 
 ```bash
 ./bin/linux64/test_client mfr          ./sample.step "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_162k_mfr.ckpt"
-./bin/linux64/test_client index-add    ./sample.step "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt" --index /tmp/my-index
-./bin/linux64/test_client index-search ./sample.step 5 "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt" --index /tmp/my-index
+./bin/linux64/test_client index-add    ./sample.step "$HOOPS_AI_HOME/packages/trained_ml_models/HOOPS_Embeddings_SIGNAL_v3.ckpt" --index /tmp/my-index
+./bin/linux64/test_client index-search ./sample.step 5 "$HOOPS_AI_HOME/packages/trained_ml_models/HOOPS_Embeddings_SIGNAL_v3.ckpt" --index /tmp/my-index
 ./bin/linux64/test_client index-info   --index /tmp/my-index
 ```
 
@@ -300,7 +303,7 @@ $env:HOOPS_AI_LICENSE = '...'   # single quotes: the key may contain '$'
 python tools\trace_modules.py `
     --cad-file .\sample.step `
     --mfr-ckpt "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_162k_mfr.ckpt" `
-    --embed-ckpt "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt" `
+    --embed-ckpt "$env:HOOPS_AI_HOME\packages\trained_ml_models\HOOPS_Embeddings_SIGNAL_v3.ckpt" `
     --out C:\temp\used_top_level_modules.txt
 ```
 
@@ -314,7 +317,7 @@ export DISPLAY=:99   # headless only
 python3 tools/trace_modules.py \
     --cad-file ./sample.step \
     --mfr-ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_162k_mfr.ckpt" \
-    --embed-ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt" \
+    --embed-ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/HOOPS_Embeddings_SIGNAL_v3.ckpt" \
     --out /tmp/used_top_level_modules.txt
 ```
 
@@ -331,7 +334,7 @@ $env:HOOPS_AI_HOME = "<HOOPS_AI_HOME>"
 
 .\tools\build_redist_package.ps1 `
     -ModulesFile C:\temp\used_top_level_modules.txt `
-    -Ckpt "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_162k_mfr.ckpt", "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt" `
+    -Ckpt "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_162k_mfr.ckpt", "$env:HOOPS_AI_HOME\packages\trained_ml_models\HOOPS_Embeddings_SIGNAL_v3.ckpt" `
     -Sample C:\temp\sample.step `
     -OutDir C:\temp\output_dir
 ```
@@ -344,7 +347,7 @@ export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.1
 ./tools/build_redist_package.sh \
     --modules-file /tmp/used_top_level_modules.txt \
     --ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_162k_mfr.ckpt" \
-    --ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt" \
+    --ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/HOOPS_Embeddings_SIGNAL_v3.ckpt" \
     --sample ./sample.step \
     --out-dir /tmp/output_dir
 ```
@@ -364,7 +367,7 @@ export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.1
 ```bat
 cd redist_package
 bin\test_client.exe mfr   samples\<sample>.step models\ts3d_162k_mfr.ckpt
-bin\test_client.exe embed samples\<sample>.step models\ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt
+bin\test_client.exe embed samples\<sample>.step models\HOOPS_Embeddings_SIGNAL_v3.ckpt
 ```
 
 **Linux**:
@@ -373,7 +376,7 @@ bin\test_client.exe embed samples\<sample>.step models\ts3d_2M_hoops_embeddings_
 cd redist_package
 export DISPLAY=:99      # headless only; Xvfb must already be running
 ./bin/test_client mfr   samples/<sample>.step models/ts3d_162k_mfr.ckpt
-./bin/test_client embed samples/<sample>.step models/ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt
+./bin/test_client embed samples/<sample>.step models/HOOPS_Embeddings_SIGNAL_v3.ckpt
 ```
 
 ここでは `HOOPS_AI_HOME` を設定する**必要はありません**。同梱された `site-packages` が `bin/` の隣に `.venv` として置かれ、クライアントが自身の場所を基準に自動検出します。ブリッジライブラリは実行ファイルの隣にあり — Linux では `$ORIGIN` rpath 経由で見つかるため、`LD_LIBRARY_PATH` は不要です。起動用のラッパーも必要ありません。

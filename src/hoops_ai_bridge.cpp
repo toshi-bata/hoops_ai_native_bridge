@@ -701,7 +701,7 @@ PyObject* BuildVectorRecord(const std::string& id, const std::string& filename,
     //                    metadata={"file_id": <id>, "filename": <basename>,
     //                              "thumbnail": <stem>.png, "registered_at": <UTC>,
     //                              "kind": "part"|"assembly"})
-    // "kind" (from embed_shape_batch metadata: single-body => "part", multi-body => "assembly")
+    // "kind" (from embed_shape_batch bodies (1.2) / metadata (1.1): single-body => "part", multi-body => "assembly")
     // lets part search exclude assemblies. Omitted from the dict when unknown so the record stays
     // compatible with the kind-less legacy layout.
     PyObject* metaDict = Py_BuildValue("{s:s,s:s,s:s,s:s}",
@@ -791,7 +791,9 @@ std::string PathParentName(const std::string& id) {
 //   <parent folder name>/<file stem>_white.png   (forward slashes; parent omitted if none).
 // This reproduces the naming observed from embed_shape / embed_shape_batch with
 // specifications={"generate_images": True, ...}; the authoritative value is otherwise read
-// from EmbeddingBatch.metadata["png_paths"] at add time and stored in the record metadata.
+// from EmbeddingBatch.bodies[i].png_path (1.2) or .metadata["png_paths"] (1.1) at add time and
+// stored in the record metadata. hoops_ai 1.2 names images by hash (<hash>_white.png), so this
+// rule no longer matches there and png_path is the only reliable source; kept for 1.1 indexes.
 std::string GenImagesRelThumb(const std::string& cadPath) {
     const std::string stem = U8Path(cadPath).stem().u8string();
     if (stem.empty()) return std::string();
@@ -1017,9 +1019,11 @@ bool SaveIndexAtomic(PyObject* vs, const std::string& base, std::string& errOut)
 // per-body assembly indexing); each row is L2-normalized as before. Re-registered ids use
 // delete -> upsert to avoid FAISS duplicates. The index is saved atomically exactly once.
 //
-// The authoritative thumbnail path is read from EmbeddingBatch.metadata["png_paths"][i] (relative
-// to images_out_dir, e.g. "<parent>/<stem>_white.png") and stored in the record metadata; if it
-// is unavailable the deterministic GenImagesRelThumb() rule is used as a fallback.
+// The authoritative thumbnail path is read from EmbeddingBatch.bodies[i].png_path (hoops_ai 1.2,
+// e.g. "<hash>_white.png") or EmbeddingBatch.metadata["png_paths"][i] (1.1, e.g.
+// "<parent>/<stem>_white.png"), relative to images_out_dir, and stored in the record metadata; if
+// it is unavailable the deterministic GenImagesRelThumb() rule is used as a fallback (1.1 naming
+// only -- 1.2 hashes file names, so the rule does not match there).
 //
 // idOverride (optional; may be empty) maps an input path to the record id to register it under
 // (single-add partId support); when a path is absent the path itself is the id. numWorkers <= 0
@@ -1263,6 +1267,51 @@ struct IntraopThreadsGuard {
     }
 };
 
+// hoops_ai 1.2: build per-row png_path / kind lists from EmbeddingBatch.bodies (BodyRecord list,
+// same length and order as batch.ids / batch.values). On success *outPng and *outKind receive new
+// list references (elements may be None) usable with PySequence_Fast_GET_ITEM; otherwise both stay
+// nullptr and the caller falls back to the 1.1 batch.metadata lists. A length mismatch is logged
+// once per call. Never leaves a Python error set. The caller must hold the GIL.
+void ReadBodiesColumns(PyObject* batch, Py_ssize_t rowCount, PyObject** outPng, PyObject** outKind) {
+    *outPng = nullptr;
+    *outKind = nullptr;
+    PyObject* bodies = PyObject_GetAttrString(batch, "bodies");
+    if (!bodies) { PyErr_Clear(); return; }      // hoops_ai 1.1: no bodies attribute
+    if (bodies == Py_None) { Py_DECREF(bodies); return; }
+    PyObject* bodySeq = PySequence_Fast(bodies, "batch.bodies is not a sequence");
+    Py_DECREF(bodies);
+    if (!bodySeq) { PyErr_Clear(); return; }
+    const Py_ssize_t nBodies = PySequence_Fast_GET_SIZE(bodySeq);
+    if (nBodies != rowCount) {
+        WriteDiagLog("[AddFolder] warning: batch.bodies length " + std::to_string(nBodies)
+                     + " != row count " + std::to_string(rowCount)
+                     + "; falling back to batch.metadata png_paths/kind");
+        Py_DECREF(bodySeq);
+        return;
+    }
+    PyObject* pngList = PyList_New(nBodies);
+    PyObject* kindList = PyList_New(nBodies);
+    if (!pngList || !kindList) {
+        Py_XDECREF(pngList);
+        Py_XDECREF(kindList);
+        Py_DECREF(bodySeq);
+        PyErr_Clear();
+        return;
+    }
+    for (Py_ssize_t i = 0; i < nBodies; ++i) {
+        PyObject* body = PySequence_Fast_GET_ITEM(bodySeq, i); // borrowed
+        PyObject* p = PyObject_GetAttrString(body, "png_path");  // new ref
+        if (!p) { PyErr_Clear(); Py_INCREF(Py_None); p = Py_None; }
+        PyList_SET_ITEM(pngList, i, p);                          // steals p
+        PyObject* k = PyObject_GetAttrString(body, "kind");      // new ref
+        if (!k) { PyErr_Clear(); Py_INCREF(Py_None); k = Py_None; }
+        PyList_SET_ITEM(kindList, i, k);                         // steals k
+    }
+    Py_DECREF(bodySeq);
+    *outPng = pngList;
+    *outKind = kindList;
+}
+
 bool AddPathsBatchCore(PyObject* vs,
                        const std::vector<std::string>& inputPaths,
                        const std::unordered_map<std::string, std::string>& idOverride,
@@ -1358,7 +1407,7 @@ bool AddPathsBatchCore(PyObject* vs,
     Py_DECREF(specs);
     if (!batch) { err = "embed_shape_batch failed: " + FetchPythonError(); return false; }
 
-    // ids = batch.ids ; valuesList = batch.values.tolist() ; png_paths = batch.metadata["png_paths"]
+    // ids = batch.ids ; valuesList = batch.values.tolist() ; png/kind from batch.bodies or .metadata
     PyObject* idsObj = PyObject_GetAttrString(batch, "ids");
     PyObject* valuesAttr = PyObject_GetAttrString(batch, "values");
     if (!idsObj || !valuesAttr) {
@@ -1383,25 +1432,6 @@ bool AddPathsBatchCore(PyObject* vs,
         return false;
     }
 
-    // png_paths is optional; a missing/short list just falls back to the deterministic rule.
-    // kind (per row: "part" for single-body files, "assembly" for multi-body) is likewise optional;
-    // it is stored in each record's metadata so part search can exclude assemblies.
-    PyObject* pngPathsSeq = nullptr;
-    PyObject* kindSeq = nullptr;
-    PyObject* metaObj = PyObject_GetAttrString(batch, "metadata");
-    if (metaObj) {
-        if (PyDict_Check(metaObj)) {
-            PyObject* pp = PyDict_GetItemString(metaObj, "png_paths"); // borrowed
-            if (pp) pngPathsSeq = PySequence_Fast(pp, "png_paths is not a sequence");
-            PyObject* kd = PyDict_GetItemString(metaObj, "kind"); // borrowed
-            if (kd) kindSeq = PySequence_Fast(kd, "kind is not a sequence");
-        }
-        Py_DECREF(metaObj);
-    }
-    if (!pngPathsSeq) PyErr_Clear();
-    if (!kindSeq) PyErr_Clear();
-    const Py_ssize_t nKind = kindSeq ? PySequence_Fast_GET_SIZE(kindSeq) : 0;
-
     PyObject* idsSeq = PySequence_Fast(idsObj, "batch.ids is not a sequence");
     PyObject* valSeq = PySequence_Fast(valuesList, "batch.values is not a sequence");
     Py_DECREF(idsObj);
@@ -1409,8 +1439,6 @@ bool AddPathsBatchCore(PyObject* vs,
     if (!idsSeq || !valSeq) {
         Py_XDECREF(idsSeq);
         Py_XDECREF(valSeq);
-        Py_XDECREF(pngPathsSeq);
-        Py_XDECREF(kindSeq);
         Py_DECREF(batch);
         err = "batch ids/values not iterable: " + FetchPythonError();
         return false;
@@ -1418,8 +1446,32 @@ bool AddPathsBatchCore(PyObject* vs,
 
     const Py_ssize_t nIds = PySequence_Fast_GET_SIZE(idsSeq);
     const Py_ssize_t nVals = PySequence_Fast_GET_SIZE(valSeq);
-    const Py_ssize_t nPng = pngPathsSeq ? PySequence_Fast_GET_SIZE(pngPathsSeq) : 0;
     const Py_ssize_t n = (nIds < nVals) ? nIds : nVals;
+
+    // png_paths is optional; a missing/short list just falls back to the deterministic rule.
+    // kind (per row: "part" for single-body files, "assembly" for multi-body) is likewise optional;
+    // it is stored in each record's metadata so part search can exclude assemblies.
+    // hoops_ai 1.2 carries both per row in batch.bodies (BodyRecord.png_path / .kind); 1.1 carried
+    // them in batch.metadata["png_paths"] / ["kind"]. bodies wins when its length matches the rows.
+    PyObject* pngPathsSeq = nullptr;
+    PyObject* kindSeq = nullptr;
+    ReadBodiesColumns(batch, n, &pngPathsSeq, &kindSeq);
+    if (!pngPathsSeq && !kindSeq) {
+        PyObject* metaObj = PyObject_GetAttrString(batch, "metadata");
+        if (metaObj) {
+            if (PyDict_Check(metaObj)) {
+                PyObject* pp = PyDict_GetItemString(metaObj, "png_paths"); // borrowed
+                if (pp) pngPathsSeq = PySequence_Fast(pp, "png_paths is not a sequence");
+                PyObject* kd = PyDict_GetItemString(metaObj, "kind"); // borrowed
+                if (kd) kindSeq = PySequence_Fast(kd, "kind is not a sequence");
+            }
+            Py_DECREF(metaObj);
+        }
+        if (!pngPathsSeq) PyErr_Clear();
+        if (!kindSeq) PyErr_Clear();
+    }
+    const Py_ssize_t nKind = kindSeq ? PySequence_Fast_GET_SIZE(kindSeq) : 0;
+    const Py_ssize_t nPng = pngPathsSeq ? PySequence_Fast_GET_SIZE(pngPathsSeq) : 0;
 
     // Pre-fetch the existing ids once so re-registration uses delete -> upsert.
     PyObject* existingIds = PyObject_CallMethod(vs, "get_ids", nullptr);
@@ -1467,11 +1519,12 @@ bool AddPathsBatchCore(PyObject* vs,
         // Authoritative thumbnail path from png_paths[i]; else the deterministic rule.
         std::string thumbRel;
         if (pngPathsSeq && i < nPng) {
-            PyObject* pth = PySequence_Fast_GET_ITEM(pngPathsSeq, i); // borrowed (Path or str)
-            PyObject* s = PyObject_Str(pth);
+            PyObject* pth = PySequence_Fast_GET_ITEM(pngPathsSeq, i); // borrowed (Path, str or None)
+            PyObject* s = (pth && pth != Py_None) ? PyObject_Str(pth) : nullptr;
             if (s) {
                 const char* u = PyUnicode_AsUTF8(s);
                 if (u) thumbRel = NormalizeSlashes(u);
+                else PyErr_Clear();
                 Py_DECREF(s);
             } else {
                 PyErr_Clear();
