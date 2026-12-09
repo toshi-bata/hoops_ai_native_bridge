@@ -1073,6 +1073,9 @@ class _BridgeProgressStderr:
         self._real = real
         self._report = report
         self._last = None
+        self._pack_done = 0
+        self._pack_total = None
+        self._pack_retry = False
     def write(self, s):
         try:
             if self._real is not None:
@@ -1080,11 +1083,25 @@ class _BridgeProgressStderr:
         except Exception:
             pass
         try:
-            if s and (('Computing embeddings' in s) or ('Heavy Files' in s)):
-                phase = 1 if ('Heavy Files' in s) else 0
+            if s and (('Computing embeddings' in s) or ('Heavy Files' in s)
+                      or ('Encoding CAD packs' in s)):
                 m = self._re_frac.search(s)
                 if m:
                     done = int(m.group(1)); total = int(m.group(2))
+                    if 'Encoding CAD packs' in s:
+                        # hoops_ai 1.2: a second 'Encoding CAD packs' bar started after the first
+                        # one reached its total is the single-worker retry of failed files, so it
+                        # is reported like 1.1's 'Heavy Files' (phase 1). 'Embedding bodies'
+                        # counts inference batches, not files, and is deliberately ignored.
+                        if (not self._pack_retry and self._pack_total is not None
+                                and self._pack_done >= self._pack_total
+                                and (done < total or total != self._pack_total)):
+                            self._pack_retry = True
+                        if not self._pack_retry:
+                            self._pack_done = done; self._pack_total = total
+                        phase = 1 if self._pack_retry else 0
+                    else:
+                        phase = 1 if ('Heavy Files' in s) else 0
                     me = self._re_err.search(s);   errors = int(me.group(1)) if me else -1
                     mh = self._re_heavy.search(s); heavy  = int(mh.group(1)) if mh else -1
                     key = (phase, done, total, errors, heavy)
@@ -2620,13 +2637,35 @@ def run_assembly_search(embedder, faiss_path, query_path, top_k, candidate_k,
                     int(r.get("M", 0))))
     return out
 
-def index_counts(store):
+def _file_body_counts(store):
+    # Bodies per file id from the public row metadata (bridge records carry "file_id"); rows
+    # without metadata are skipped.
+    from collections import Counter
+    counts = Counter()
+    for md in store.get_all_metadata():
+        if isinstance(md, dict):
+            fid = md.get("file_id")
+            if fid is not None:
+                counts[str(fid)] += 1
+    return counts
+
+def _index_counts_legacy(store):
+    # hoops_ai 1.1: no public count()/get_all_metadata(); read the private id map instead.
     import faiss
     from collections import Counter
     idm = faiss.vector_to_array(store._index.id_map)
     bodies = int(store._index.ntotal)
     counts = Counter(int(x) for x in idm.tolist())
     files = len(store._id_to_int)
+    return (files, bodies, counts)
+
+def index_counts(store):
+    try:
+        files = len(store.get_ids())
+        bodies = int(store.count())
+        counts = _file_body_counts(store)
+    except AttributeError:
+        files, bodies, counts = _index_counts_legacy(store)
     assemblies = sum(1 for v in counts.values() if v >= 2)
     single = sum(1 for v in counts.values() if v == 1)
     try:
@@ -2635,9 +2674,7 @@ def index_counts(store):
         dim = 0
     return (files, bodies, assemblies, single, dim)
 
-def part_body_count(store, part_id):
-    # Number of body vectors stored for one file id (all bodies of a file share the file path as
-    # id). Returns -1 when the id is not registered. >= 2 bodies means the file is an assembly.
+def _part_body_count_legacy(store, part_id):
     import faiss
     m = store._id_to_int
     if part_id not in m:
@@ -2645,6 +2682,21 @@ def part_body_count(store, part_id):
     target = int(m[part_id])
     idm = faiss.vector_to_array(store._index.id_map)
     return int((idm == target).sum())
+
+def part_body_count(store, part_id):
+    # Number of body vectors stored for one file id (all bodies of a file share the file path as
+    # id). Returns -1 when the id is not registered. >= 2 bodies means the file is an assembly.
+    try:
+        if part_id not in set(store.get_ids()):
+            return -1
+        rows = store.get_all_metadata()
+    except AttributeError:
+        return _part_body_count_legacy(store, part_id)
+    n = 0
+    for md in rows:
+        if isinstance(md, dict) and md.get("file_id") == part_id:
+            n += 1
+    return n
 )PYDRV";
 
 // Exec the embedded AssemblyMatcher source + driver into g_asmNs exactly once. The caller MUST

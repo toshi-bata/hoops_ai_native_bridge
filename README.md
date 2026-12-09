@@ -29,7 +29,7 @@ and for an application built on it,
 - MFR (per-face feature classification), shape similarity, similar-part search (FAISS), and
   assembly-to-assembly search, all called from a native C++ client.
 - Windows (x86_64) and Linux (Ubuntu 24.04) builds from the same source.
-- HOOPS AI 1.1.0 and 1.2.0.
+- HOOPS AI 1.1.0 and 1.2.0 (on 1.2.0: `index-add-folder` with 50 files, `index-search`, and `index-info`).
 - **Redistribution**: the built client, the bridge, and the required subset of HOOPS AI's `site-packages`,
   packaged and run on a machine with **no HOOPS AI installation** and no reference to the development venv.
 - CPU inference only; GPU is untested.
@@ -139,13 +139,22 @@ hoops_ai_native_bridge/
 
 HOOPS AI already installed by the official procedure — that is, a Python 3.12 venv created with
 `pip install "hoops-ai[all]"`. Python 3.12 is required by that installation, so no separate Python setup is
-needed. Below, `HOOPS_AI_HOME` means the installation directory: the parent of `.venv/` and
-`packages/trained_ml_models/`, for example `C:\SDK\HOOPS_AI\V1.1` or `/opt/hoops_ai/V1.1`.
-In HOOPS AI 1.2 the checkpoints come with the tutorials instead, so `HOOPS_AI_HOME` is your
-[HOOPS-AI-tutorials](https://github.com/techsoft3d/HOOPS-AI-tutorials) folder (for example
-`C:\HOOPS-AI-tutorials`), with the tutorial data unpacked into its `packages/trained_ml_models/` and the
-venv created there as `.venv/`. See the [HOOPS AI tutorials](https://docs.techsoft3d.com/hoops/ai/tutorials/index.html)
-for how to get the tutorial data.
+needed. Below, `HOOPS_AI_HOME` means the folder that contains that venv as `.venv/` (the parent of the venv
+created by the installation guide, for example `C:\SDK\HOOPS_AI\V1.2` or `/opt/hoops_ai/V1.2`). The bridge
+loads `hoops_ai` from the venv's `site-packages` under `HOOPS_AI_HOME/.venv`; checkpoints are not looked up
+there but passed to `test_client` as full paths.
+
+Where the checkpoints are depends on the version:
+
+- **1.2**: in the `packages/trained_ml_models/` folder of the
+  [HOOPS-AI-tutorials](https://github.com/techsoft3d/HOOPS-AI-tutorials) repository, for example
+  `C:\SDK\HOOPS_AI\V1.2\HOOPS-AI-tutorials\packages\trained_ml_models`. See the
+  [HOOPS AI tutorials](https://docs.techsoft3d.com/hoops/ai/tutorials/index.html) for how to get the tutorial
+  data.
+- **1.1**: in the same folder as the venv, `<HOOPS_AI_HOME>/packages/trained_ml_models/` (for example
+  `C:\SDK\HOOPS_AI\V1.1\packages\trained_ml_models`).
+
+The examples below put the checkpoint folder in a separate `MODELS` variable.
 
 > **Upgrading from 1.1 to 1.2**: rebuild your indexes. An index built with 1.1 still loads, but its vectors
 > come from a different model and must not be mixed with 1.2 embeddings.
@@ -207,7 +216,7 @@ py -3.12 -c "import sys; print(sys.base_prefix)"
 PATH, so `-DPython3_ROOT_DIR` is generally unnecessary here:
 
 ```bash
-export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.1
+export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.2
 source "$HOOPS_AI_HOME/.venv/bin/activate"
 python -c "import hoops_ai; print(hoops_ai.__version__)"   # sanity check
 
@@ -290,7 +299,7 @@ $env:HOOPS_AI_HOME = "<HOOPS_AI_HOME>"
 **Linux**:
 
 ```bash
-export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.1
+export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.2
 export DISPLAY=:99      # headless only; Xvfb must already be running
 ```
 
@@ -315,26 +324,29 @@ Run with no arguments to print usage.
 | `index-info` | `[--index <path>]` | Opens an existing index (never creates one, no model needed) and prints its path, dimension, and file / body / assembly / single-part counts |
 | `index-close` | `[--index <path>]` | Opens then closes the index to verify close. Files are left on disk |
 
-Checkpoints live under `<HOOPS_AI_HOME>/packages/trained_ml_models/` (in 1.2, the tutorial folder's
-`packages/trained_ml_models/`): `ts3d_162k_mfr.ckpt` for `<mfr_ckpt>` and `HOOPS_Embeddings_SIGNAL_v3.ckpt`
-for `<embed_ckpt>`. With 1.1, use `ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt` for `<embed_ckpt>`
-instead; the examples below use the 1.2 file names.
+Pass the checkpoints as full paths. In 1.2 they are in the tutorials' `packages/trained_ml_models/`
+(`MODELS` below); in 1.1 they were under `<HOOPS_AI_HOME>/packages/trained_ml_models/`. Use
+`ts3d_162k_mfr.ckpt` for `<mfr_ckpt>` and `HOOPS_Embeddings_SIGNAL_v3.ckpt` for `<embed_ckpt>`. With 1.1,
+use `ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt` for `<embed_ckpt>` instead; the examples below use the
+1.2 file names.
 
 **Windows (PowerShell)**:
 
 ```powershell
-bin\win64\test_client.exe mfr          "<cad_file>" "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_162k_mfr.ckpt"
-bin\win64\test_client.exe index-add    "<cad_file>" "$env:HOOPS_AI_HOME\packages\trained_ml_models\HOOPS_Embeddings_SIGNAL_v3.ckpt" --index C:\temp\my-index
-bin\win64\test_client.exe index-search "<cad_file>" 5 "$env:HOOPS_AI_HOME\packages\trained_ml_models\HOOPS_Embeddings_SIGNAL_v3.ckpt" --index C:\temp\my-index
+$MODELS = "C:\SDK\HOOPS_AI\V1.2\HOOPS-AI-tutorials\packages\trained_ml_models"   # 1.1: "$env:HOOPS_AI_HOME\packages\trained_ml_models"
+bin\win64\test_client.exe mfr          "<cad_file>" "$MODELS\ts3d_162k_mfr.ckpt"
+bin\win64\test_client.exe index-add    "<cad_file>" "$MODELS\HOOPS_Embeddings_SIGNAL_v3.ckpt" --index C:\temp\my-index
+bin\win64\test_client.exe index-search "<cad_file>" 5 "$MODELS\HOOPS_Embeddings_SIGNAL_v3.ckpt" --index C:\temp\my-index
 bin\win64\test_client.exe index-info   --index C:\temp\my-index
 ```
 
 **Linux**:
 
 ```bash
-./bin/linux64/test_client mfr          ./sample.step "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_162k_mfr.ckpt"
-./bin/linux64/test_client index-add    ./sample.step "$HOOPS_AI_HOME/packages/trained_ml_models/HOOPS_Embeddings_SIGNAL_v3.ckpt" --index /tmp/my-index
-./bin/linux64/test_client index-search ./sample.step 5 "$HOOPS_AI_HOME/packages/trained_ml_models/HOOPS_Embeddings_SIGNAL_v3.ckpt" --index /tmp/my-index
+MODELS=/path/to/HOOPS_AI/V1.2/HOOPS-AI-tutorials/packages/trained_ml_models   # 1.1: "$HOOPS_AI_HOME/packages/trained_ml_models"
+./bin/linux64/test_client mfr          ./sample.step "$MODELS/ts3d_162k_mfr.ckpt"
+./bin/linux64/test_client index-add    ./sample.step "$MODELS/HOOPS_Embeddings_SIGNAL_v3.ckpt" --index /tmp/my-index
+./bin/linux64/test_client index-search ./sample.step 5 "$MODELS/HOOPS_Embeddings_SIGNAL_v3.ckpt" --index /tmp/my-index
 ./bin/linux64/test_client index-info   --index /tmp/my-index
 ```
 
@@ -389,27 +401,29 @@ is only used for training. The reliable method is to run the feature and diff `s
 **Windows (PowerShell)**:
 
 ```powershell
-$env:HOOPS_AI_HOME = "<HOOPS_AI_HOME>"
+$env:HOOPS_AI_HOME = "C:\SDK\HOOPS_AI\V1.2"
+$MODELS = "C:\SDK\HOOPS_AI\V1.2\HOOPS-AI-tutorials\packages\trained_ml_models"   # 1.1: "$env:HOOPS_AI_HOME\packages\trained_ml_models"
 $env:HOOPS_AI_LICENSE = '...'   # single quotes: the key may contain '$'
 
 python tools\trace_modules.py `
     --cad-file .\sample.step `
-    --mfr-ckpt "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_162k_mfr.ckpt" `
-    --embed-ckpt "$env:HOOPS_AI_HOME\packages\trained_ml_models\HOOPS_Embeddings_SIGNAL_v3.ckpt" `
+    --mfr-ckpt "$MODELS\ts3d_162k_mfr.ckpt" `
+    --embed-ckpt "$MODELS\HOOPS_Embeddings_SIGNAL_v3.ckpt" `
     --out C:\temp\used_top_level_modules.txt
 ```
 
 **Linux**:
 
 ```bash
-export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.1
+export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.2
+MODELS=/path/to/HOOPS_AI/V1.2/HOOPS-AI-tutorials/packages/trained_ml_models   # 1.1: "$HOOPS_AI_HOME/packages/trained_ml_models"
 export HOOPS_AI_LICENSE='...'
 export DISPLAY=:99   # headless only
 
 python3 tools/trace_modules.py \
     --cad-file ./sample.step \
-    --mfr-ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_162k_mfr.ckpt" \
-    --embed-ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/HOOPS_Embeddings_SIGNAL_v3.ckpt" \
+    --mfr-ckpt "$MODELS/ts3d_162k_mfr.ckpt" \
+    --embed-ckpt "$MODELS/HOOPS_Embeddings_SIGNAL_v3.ckpt" \
     --out /tmp/used_top_level_modules.txt
 ```
 
@@ -425,11 +439,12 @@ running it — and re-run the trace whenever your feature set changes.**
 **Windows (PowerShell)**:
 
 ```powershell
-$env:HOOPS_AI_HOME = "<HOOPS_AI_HOME>"
+$env:HOOPS_AI_HOME = "C:\SDK\HOOPS_AI\V1.2"
+$MODELS = "C:\SDK\HOOPS_AI\V1.2\HOOPS-AI-tutorials\packages\trained_ml_models"   # 1.1: "$env:HOOPS_AI_HOME\packages\trained_ml_models"
 
 .\tools\build_redist_package.ps1 `
     -ModulesFile C:\temp\used_top_level_modules.txt `
-    -Ckpt "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_162k_mfr.ckpt", "$env:HOOPS_AI_HOME\packages\trained_ml_models\HOOPS_Embeddings_SIGNAL_v3.ckpt" `
+    -Ckpt "$MODELS\ts3d_162k_mfr.ckpt", "$MODELS\HOOPS_Embeddings_SIGNAL_v3.ckpt" `
     -Sample C:\temp\sample.step `
     -OutDir C:\temp\output_dir
 ```
@@ -437,12 +452,13 @@ $env:HOOPS_AI_HOME = "<HOOPS_AI_HOME>"
 **Linux**:
 
 ```bash
-export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.1
+export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.2
+MODELS=/path/to/HOOPS_AI/V1.2/HOOPS-AI-tutorials/packages/trained_ml_models   # 1.1: "$HOOPS_AI_HOME/packages/trained_ml_models"
 
 ./tools/build_redist_package.sh \
     --modules-file /tmp/used_top_level_modules.txt \
-    --ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/ts3d_162k_mfr.ckpt" \
-    --ckpt "$HOOPS_AI_HOME/packages/trained_ml_models/HOOPS_Embeddings_SIGNAL_v3.ckpt" \
+    --ckpt "$MODELS/ts3d_162k_mfr.ckpt" \
+    --ckpt "$MODELS/HOOPS_Embeddings_SIGNAL_v3.ckpt" \
     --sample ./sample.step \
     --out-dir /tmp/output_dir
 ```

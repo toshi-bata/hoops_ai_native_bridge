@@ -11,11 +11,16 @@
 # yourself (e.g. zip -r) at that time.
 #
 # Usage:
-#   export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.1
+#   export HOOPS_AI_HOME=/path/to/HOOPS_AI/V1.2   # folder that contains the venv as .venv
+#   # Checkpoint folder: 1.2 -> <HOOPS-AI-tutorials>/packages/trained_ml_models,
+#   #                    1.1 -> "$HOOPS_AI_HOME/packages/trained_ml_models"
+#   MODELS=/path/to/HOOPS_AI/V1.2/HOOPS-AI-tutorials/packages/trained_ml_models
+#   # Embeddings checkpoint: HOOPS_Embeddings_SIGNAL_v3.ckpt (1.2) or
+#   # ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt (1.1).
 #   ./tools/build_redist_package.sh \
 #       --modules-file /tmp/used_top_level_modules.txt \
-#       --ckpt path/to/ts3d_162k_mfr.ckpt \
-#       --ckpt path/to/ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt \
+#       --ckpt "$MODELS/ts3d_162k_mfr.ckpt" \
+#       --ckpt "$MODELS/HOOPS_Embeddings_SIGNAL_v3.ckpt" \
 #       --sample path/to/sample_a.step \
 #       --out-dir /path/to/staging_and_output_dir
 #

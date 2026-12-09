@@ -28,10 +28,15 @@
     comma-separated array.
 
 .EXAMPLE
-    $env:HOOPS_AI_HOME = "<path to HOOPS_AI_HOME>"
+    $env:HOOPS_AI_HOME = "<path to HOOPS_AI_HOME>"   # folder that contains the venv as .venv
+    # Checkpoint folder: 1.2 -> <HOOPS-AI-tutorials>\packages\trained_ml_models,
+    #                    1.1 -> "$env:HOOPS_AI_HOME\packages\trained_ml_models"
+    $MODELS = "C:\SDK\HOOPS_AI\V1.2\HOOPS-AI-tutorials\packages\trained_ml_models"
+    # Embeddings checkpoint: HOOPS_Embeddings_SIGNAL_v3.ckpt (1.2) or
+    # ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt (1.1).
     .\tools\build_redist_package.ps1 `
         -ModulesFile C:\temp\used_top_level_modules.txt `
-        -Ckpt "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_162k_mfr.ckpt", "$env:HOOPS_AI_HOME\packages\trained_ml_models\ts3d_2M_hoops_embeddings_SIGNAL-preview.ckpt" `
+        -Ckpt "$MODELS\ts3d_162k_mfr.ckpt", "$MODELS\HOOPS_Embeddings_SIGNAL_v3.ckpt" `
         -Sample C:\temp\sample_a.step `
         -OutDir C:\temp\redist_out
 
