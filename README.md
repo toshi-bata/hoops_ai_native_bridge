@@ -616,6 +616,14 @@ each package requires its LICENSE file to be included.
     batch ran one file for 1,771 s to completion despite a 120 s budget — the per-file time limit did not
     fire. So if you run pass 2 on a single worker, plan on files running to completion rather than being cut
     off by the limit.
+- **Progress callback.** `HoopsAI_SetProgressCallback` forwards `embed_shape_batch`'s tqdm progress to
+  the host as `(phase, done, total, errors, heavy)`. Phase 0 is the main encoding pass ("Computing
+  embeddings" in 1.1, "Encoding CAD packs/data" in 1.2), phase 1 the single-worker retry ("Heavy Files" in
+  1.1, the second "Encoding CAD" bar in 1.2), and phase 2 (hoops_ai 1.2 and later) the batched inference
+  ("Embedding bodies") that runs after all encoding has finished — about 30 % of the total time (14 min for
+  10,897 files). For phase 2, `done` / `total` count inference batches, not files, and `errors` / `heavy`
+  are -1. A host written before phase 2 existed sees it as an unknown phase; see the comments in
+  `include/hoops_ai_bridge.h`.
 - **Model loading is cached.** `HoopsAI_LoadMFRModel` / `HoopsAI_LoadEmbeddingsModel` construct the model
   and run `load_from_checkpoint` on the first call, then reuse it for the lifetime of the process.
 - **First import is slow.** Loading PyTorch takes a while; run it on a worker thread so it does not block

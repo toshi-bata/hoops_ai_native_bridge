@@ -442,6 +442,7 @@ MFR ＋ 形状埋め込み、`hoops_ai` 1.1.0、CPU 版 `torch` で計測しま�
   - **`hoops_ai` 自身による Heavy ファイルの扱い。** `hoops_ai` は既定で総メモリの 10 % を予約し（`min_available_ram_percent = 10`）、空きメモリがそれを下回るとワーカーを再起動します。2 回以上の再起動を引き起こしたファイルは Heavy と判定され、`time_limit_large` の 2 倍で単一ワーカーで再試行されます。
     [embed_shape_batch Specifications Guide](https://forum.techsoft3d.com/t/embed-shape-batch-specifications-guide/5153) を参照してください。
   - **`numWorkers = 1` では `timeLimitSeconds` が強制されません。** このブリッジを通じて計測したところ、単一ワーカーのバッチは、120 s の予算にもかかわらず 1 つのファイルを 1,771 s かけて完了まで実行しました — ファイルごとの時間制限が発動しなかったのです。したがって、パス 2 を単一ワーカーで実行する場合は、ファイルが制限で打ち切られずに完了まで実行される前提で考えてください。
+- **進捗コールバック。** `HoopsAI_SetProgressCallback` は、`embed_shape_batch` の tqdm の進捗を `(phase, done, total, errors, heavy)` としてホストに通知します。phase 0 はメインのエンコード（1.1 では "Computing embeddings"、1.2 では "Encoding CAD packs/data"）、phase 1 は単一ワーカーでのやり直し（1.1 では "Heavy Files"、1.2 では 2 本目の "Encoding CAD"）、phase 2（hoops_ai 1.2 以降）はすべてのエンコードが終わってからまとめて実行される推論（"Embedding bodies"）です。推論は全体時間の約 30 % を占めます（10,897 ファイルで 14 分）。phase 2 の `done`／`total` はファイル数ではなく推論バッチ数で、`errors`／`heavy` は -1 です。phase 2 を知らない古いホストでは、未知の phase として扱われます。詳しくは `include/hoops_ai_bridge.h` のコメントを参照してください。
 - **モデルの読み込みはキャッシュされます。** `HoopsAI_LoadMFRModel`／`HoopsAI_LoadEmbeddingsModel` は、最初の呼び出しでモデルを構築して `load_from_checkpoint` を実行し、その後はプロセスの存続期間を通じて再利用します。
 - **最初のインポートは遅いです。** PyTorch の読み込みには時間がかかります。UI をブロックしないよう、ワーカースレッドで実行してください。
 - **すべては直列化されます。** すべての公開関数はプロセス全体のロックと GIL で保護されるため、複数のウィンドウやドキュメントからの同時呼び出しは、並列に実行されるのではなくキューに入ります。サムネイルの描画は部品ごとに数秒かかることがあるため、追加と検索は UI スレッドの外で行ってください。

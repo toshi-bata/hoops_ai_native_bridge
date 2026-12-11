@@ -1083,7 +1083,16 @@ class _BridgeProgressStderr:
         except Exception:
             pass
         try:
-            if s and (('Computing embeddings' in s) or ('Heavy Files' in s)
+            if s and ('Embedding bodies' in s):
+                # hoops_ai 1.2: batched inference that runs after all encoding has finished.
+                # done/total count inference batches, not files; reported as phase 2.
+                m = self._re_frac.search(s)
+                if m:
+                    key = (2, int(m.group(1)), int(m.group(2)), -1, -1)
+                    if key != self._last:
+                        self._last = key
+                        self._report(*key)
+            elif s and (('Computing embeddings' in s) or ('Heavy Files' in s)
                       or ('Encoding CAD' in s)):
                 m = self._re_frac.search(s)
                 if m:
@@ -1092,8 +1101,8 @@ class _BridgeProgressStderr:
                         # Windows shows 'Encoding CAD packs'; Linux shows 'Encoding CAD data'.
                         # hoops_ai 1.2: a second 'Encoding CAD' bar started after the first
                         # one reached its total is the single-worker retry of failed files, so it
-                        # is reported like 1.1's 'Heavy Files' (phase 1). 'Embedding bodies'
-                        # counts inference batches, not files, and is deliberately ignored.
+                        # is reported like 1.1's 'Heavy Files' (phase 1). 'Embedding bodies' is
+                        # handled above as phase 2.
                         if (not self._pack_retry and self._pack_total is not None
                                 and self._pack_done >= self._pack_total
                                 and (done < total or total != self._pack_total)):

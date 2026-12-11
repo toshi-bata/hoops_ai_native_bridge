@@ -306,12 +306,20 @@ extern "C" {
     // thread), possibly many times per second, so it must be cheap and thread-safe -- typically
     // it just marshals the values to the GUI thread (e.g. a queued Qt signal) and returns.
     //
-    //   phase:  0 = main worker pool ("Computing embeddings"), 1 = heavy-file fallback
-    //           ("Heavy Files (1 worker)", hoops_ai's built-in RAM-driven single-worker retry),
-    //           -1 = unknown/other bar.
+    //   phase:  0 = main worker pool ("Computing embeddings"; "Encoding CAD packs/data" in
+    //           hoops_ai 1.2), 1 = heavy-file fallback ("Heavy Files (1 worker)", hoops_ai's
+    //           built-in RAM-driven single-worker retry; in 1.2 the second "Encoding CAD" bar,
+    //           i.e. the one-by-one retry of failed packs),
+    //           2 = batched inference ("Embedding bodies", hoops_ai 1.2 and later; runs after all
+    //           encoding has finished, and done/total count inference batches, NOT files),
+    //           -1 = unknown/other bar. Hosts written before phase 2 existed see it as an
+    //           unknown phase, so they should ignore (or generically display) phases they do not
+    //           recognize.
     //   done / total: items processed so far / total items in the current bar (per phase).
-    //   errors: cumulative failure count reported by the bar, or -1 if not present.
-    //   heavy:  number of files deferred to the heavy fallback so far, or -1 if not present.
+    //   errors: cumulative failure count reported by the bar, or -1 if not present (always -1
+    //           for phase 2).
+    //   heavy:  number of files deferred to the heavy fallback so far, or -1 if not present
+    //           (always -1 for phase 2).
     //   userData: the opaque pointer supplied to HoopsAI_SetProgressCallback.
     //
     // NOTE: the values are parsed from tqdm's human-readable text, so the exact fields
