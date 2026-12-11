@@ -882,8 +882,8 @@ int ComputeAutoWorkers(int fileCount) {
 
     if (fileCount < minFilesParallel) return 1;
 
-    // Logical processor count (hardware_concurrency() returns 0 when unknown). With the per-worker
-    // intra-op thread cap active, throughput scales to the logical count, so do not halve it.
+    // Logical processor count (hardware_concurrency() returns 0 when unknown). Throughput scales to
+    // the logical count, so do not halve it.
     unsigned hw = std::thread::hardware_concurrency();
     int n = (hw >= 1u) ? static_cast<int>(hw) : 1;
 
@@ -1214,25 +1214,24 @@ static const char* const kIntraopEnvVars[5] = {
     "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"
 };
 
-// Read HOOPS_AI_INTRAOP_THREADS: unset => 1 (cap by default), 0 => disabled / do not cap (legacy
-// behavior, kept for A/B comparison), positive N => N, invalid => 1. NOTE: this is intentionally a
-// SEPARATE reader from ComputeAutoWorkers' envInt lambda, which maps any value <= 0 to its default;
-// here 0 is a meaningful value (disable the cap) and must be preserved rather than turned into 1.
+// Read HOOPS_AI_INTRAOP_THREADS: unset, invalid or 0 => 0 (no cap; the environment is left as is),
+// positive N => cap each worker at N threads. Same name and meaning as the similarity-search server.
+// NOTE: this is intentionally a SEPARATE reader from ComputeAutoWorkers' envInt lambda, which maps
+// any value <= 0 to its default; here 0 is a meaningful value (no cap).
 int ReadIntraopThreads() {
     const char* v = std::getenv("HOOPS_AI_INTRAOP_THREADS");
-    if (!v || !*v) return 1;
+    if (!v || !*v) return 0;
     char* end = nullptr;
     long n = std::strtol(v, &end, 10);
-    if (end == v || *end != '\0' || n < 0) return 1;
+    if (end == v || *end != '\0' || n < 0) return 0;
     return static_cast<int>(n);
 }
 
-// RAII guard that pins every spawned worker's intra-op math threads to a single thread for the
-// DURATION OF THE embed_shape_batch CALL ONLY, then restores the environment. embed_shape_batch
-// spawns worker processes; by default each worker lets BLAS/OpenMP start one thread per core, so
-// (workers x cores) threads contend for the same cores and waste time switching. Pinning each
-// worker to one intra-op thread removed that oversubscription and cut Pass-1 wall time roughly 7-10% on a
-// 14-core i9-13900H (hoops_ai_qt_sandbox via this bridge, 500 files, 14 workers).
+// RAII guard that, when HOOPS_AI_INTRAOP_THREADS >= 1, caps every spawned worker's intra-op math
+// threads for the DURATION OF THE embed_shape_batch CALL ONLY, then restores the environment. By
+// default (no cap) nothing is touched: capping the whole process also slows the CPU inference that
+// runs in the main process, while the workers' encoding time is the same either way. Set it only
+// when BLAS/OpenMP oversubscription (workers x cores threads) is observed on a given machine.
 //
 // We set and restore the variables THROUGH Python's os.environ -- not only via C's _putenv /
 // SetEnvironmentVariable -- on purpose: CPython's popen_spawn_win32, on the path that bypasses the
@@ -1252,8 +1251,8 @@ struct IntraopThreadsGuard {
     IntraopThreadsGuard() {
         const int threads = ReadIntraopThreads();
         if (threads <= 0) {
-            // HOOPS_AI_INTRAOP_THREADS=0 -> leave the environment untouched (legacy behavior).
-            WriteDiagLog("[AddFolder] intra-op thread cap disabled (HOOPS_AI_INTRAOP_THREADS=0)");
+            // Default: no cap, the environment is left untouched.
+            WriteDiagLog("[AddFolder] intra-op thread cap not set (HOOPS_AI_INTRAOP_THREADS unset or 0)");
             return;
         }
         PyObject* osMod = PyImport_ImportModule("os");
@@ -1422,7 +1421,8 @@ bool AddPathsBatchCore(PyObject* vs,
     }
     PyObject* batch = nullptr;
     {
-        // Cap each spawned worker's intra-op math threads for the DURATION OF THIS CALL ONLY. RAII
+        // When HOOPS_AI_INTRAOP_THREADS >= 1, cap each spawned worker's intra-op math threads for
+        // the DURATION OF THIS CALL ONLY (a no-op by default). RAII
         // restores the environment the moment PyObject_Call returns -- on success, on a Python
         // exception, or any early return -- so qt's own FAISS/numpy work afterward stays uncapped.
         IntraopThreadsGuard intraopGuard;

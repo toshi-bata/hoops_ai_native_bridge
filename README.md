@@ -586,19 +586,15 @@ each package requires its LICENSE file to be included.
   slower at 16/20/24 as RSS climbed toward ~37 GB — but that was the uncapped behavior and no longer holds.)
   Detailed worker-count and thread measurements are in
   [GPU vs CPU for the HOOPS AI Embeddings Pipeline](https://forum.techsoft3d.com/t/gpu-vs-cpu-for-the-hoops-ai-embeddings-pipeline-the-numbers-and-a-2-25x-indexing-fix/5253).
-- **Per-worker intra-op threads.** For the duration of each `embed_shape_batch` call only, the bridge pins
-  the spawned workers' math-library intra-op thread count via `OMP_NUM_THREADS`, `MKL_NUM_THREADS`,
-  `OPENBLAS_NUM_THREADS`, `NUMEXPR_NUM_THREADS` and `VECLIB_MAXIMUM_THREADS`, then restores the previous
-  environment. Without this, every worker lets BLAS/OpenMP start one thread per core, so with many workers
-  `workers x cores` threads contend for the same cores. `HOOPS_AI_INTRAOP_THREADS` tunes it at runtime:
-  unset or invalid means `1` (cap on by default), `0` disables the cap (legacy behavior, for A/B testing),
-  and a positive `N` pins `N` threads. Measured via this bridge from `hoops_ai_qt_sandbox` (14-core
-  i9-13900H, 500 files, 14 workers), the single-thread cap cut Pass-1 wall time by roughly 7-10 % (same-day A/B: 439 s -> 407 s). The cap is scoped to
-  the `embed_shape_batch` call so the host's own FAISS/numpy search and shape-map work stay uncapped. The
-  effect is larger at high worker counts: on an AWS `g6.8xlarge` (16 physical / 32 logical, 121 GB, 10,715
-  TMCAD files) the cap let throughput keep rising to the logical core count — 32 workers finished in
-  1,504.2 s versus 3,377.6 s for the uncapped best (12 workers), a **2.25×** speedup — whereas without the
-  cap adding workers past ~12 only got slower.
+- **Per-worker intra-op threads.** By default the bridge does not cap the math-library intra-op threads:
+  the environment is left as is. Capping the whole process does not speed up the workers' encoding, and it
+  slows down the CPU inference that runs in the main process. Set `HOOPS_AI_INTRAOP_THREADS` to a positive
+  `N` only when you need a cap (for example, when `workers x cores` BLAS/OpenMP threads contend for the same
+  cores on your machine): for the duration of each `embed_shape_batch` call only, the bridge then sets
+  `OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `NUMEXPR_NUM_THREADS` and
+  `VECLIB_MAXIMUM_THREADS` to `N` for the spawned workers, then restores the previous environment, so the
+  host's own FAISS/numpy search and shape-map work stay uncapped. Unset, invalid, or `0` means no cap. The
+  variable has the same name and meaning as in the similarity-search server.
 - **Per-file time budget.** `HoopsAI_AddCADFolderToIndex` takes a `timeLimitSeconds` argument that is passed
   to `embed_shape_batch` as the per-file size-bucket limits (`time_limit_small/medium/large`; `<= 0` keeps
   `hoops_ai`'s 120 s default). A heavy assembly that exceeds the budget is dropped with a *Timeout* and
